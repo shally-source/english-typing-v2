@@ -142,6 +142,7 @@ function parseCSV(csvText) {
     }
 
     const result = [];
+    const accountMap = new Map();
 
     for (let i = 1; i < rows.length; i++) {
         const cols = rows[i].map(item => item.trim().replace(/^'|'$/g, ''));
@@ -163,7 +164,7 @@ function parseCSV(csvText) {
             grade = 'TEACHER';
         }
 
-        result.push({
+        const studentData = {
             account,
             student_id,
             name,
@@ -172,16 +173,23 @@ function parseCSV(csvText) {
             grade,
             className,
             number: ''
-        });
+        };
+        if (account) {
+            accountMap.set(account, studentData);
+        } else {
+            result.push(studentData);
+        }
     }
-    return result;
+    return Array.from(accountMap.values()).concat(result);
 }
 
 async function fetchLatestStudentList() {
     const configObj = (typeof window !== 'undefined' && window.CONFIG) ? window.CONFIG : (typeof CONFIG !== 'undefined' ? CONFIG : {});
     const loadCsv = async (url, label) => {
         if (!url) return [];
-        const response = await fetch(url);
+        const requestUrl = new URL(url, window.location.href);
+        requestUrl.searchParams.set('_t', Date.now());
+        const response = await fetch(requestUrl.toString(), { cache: 'no-store' });
         if (!response.ok) throw new Error(`雲端${label}名單回應異常`);
         return parseCSV(await response.text()).map(student => ({
             ...student,
