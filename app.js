@@ -1198,10 +1198,42 @@ function getScoreDateKey(value) {
 function getScoreStudent(record) {
     const account = String(getRecordField(record, ['account', '帳號'])).trim();
     const studentId = String(getRecordField(record, ['student_id', 'studentId', 'studentNo', '學號'])).trim();
-    const student = dynamicStudentList.find(candidate =>
-        (account && String(candidate.account).toLowerCase() === account.toLowerCase()) ||
-        (studentId && String(candidate.student_id || candidate.studentId || '').trim() === studentId)
-    );
+    let student = null;
+
+    if (account) {
+        student = dynamicStudentList.find(candidate =>
+            String(candidate.account || '').trim().toLowerCase() === account.toLowerCase()
+        ) || null;
+    } else if (studentId) {
+        const rawGrade = String(getRecordField(record, ['grade', '年級'])).trim().toUpperCase();
+        const rawClass = String(getRecordField(record, ['className', 'class', 'classId', '班級'])).trim().toUpperCase();
+        const gradeMatch = rawGrade.match(/^P?([1-6])([A-Z]?)$/);
+        const classMatch = rawClass.match(/^P?([1-6])([A-Z])\d*$/);
+        const candidates = dynamicStudentList.filter(candidate => {
+            const candidateId = String(candidate.student_id || candidate.studentId || '').trim();
+            if (candidateId !== studentId) return false;
+
+            const identity = parseStudentIdentity(candidate, candidate.account);
+            const group = getStudentClassGroup(identity);
+            if (rawGrade) {
+                const grade = gradeMatch ? `P${gradeMatch[1]}` : rawGrade;
+                if (identity.grade !== grade || (gradeMatch && gradeMatch[2] && group !== `${grade}${gradeMatch[2]}`)) return false;
+            }
+            if (rawClass) {
+                if (classMatch) return group === `P${classMatch[1]}${classMatch[2]}`;
+                if (/^[A-Z]$/.test(rawClass)) return identity.className === rawClass || group === `${identity.grade}${rawClass}`;
+                return group === rawClass || identity.id === rawClass || identity.className === rawClass;
+            }
+            return true;
+        });
+
+        if (candidates.length === 1) {
+            student = candidates[0];
+        } else if (candidates.length > 1) {
+            console.warn('成績紀錄的學號及班級無法唯一識別學生，未自動匹配。');
+        }
+    }
+
     return { student, account, studentId };
 }
 
