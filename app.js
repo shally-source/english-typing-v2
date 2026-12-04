@@ -370,13 +370,28 @@ const ConfettiSystem = {
 // Login Functions
 // ============================================
 function parseStudentIdentity(studentData, account) {
-    const classId = studentData.classId || studentData.id || '';
-    const normalized = String(classId).trim().toUpperCase();
-    const classCodeMatch = normalized.match(/^(P?[1-6][A-Z])\d+$/i);
-    const classCode = classCodeMatch ? classCodeMatch[1] : normalized;
-    const match = classCode.match(/^P?([1-6])([A-Z]?)$/i);
-    const numberMatch = normalized.match(/^P?[1-6][A-Z](\d+)$/i);
-    const isTeacher = [classId, studentData.grade].some(value => String(value || '').trim().toUpperCase() === 'TEACHER');
+    const classId = String(studentData.classId || studentData.id || studentData.class || '').trim().toUpperCase();
+    const rawGrade = String(studentData.grade || '').trim().toUpperCase();
+    const isTeacher = classId === 'TEACHER' || rawGrade === 'TEACHER';
+    const className = String(studentData.className || '').trim().toUpperCase();
+    const gradeMatch = rawGrade.match(/^(?:P)?([1-6])([A-Z]?)$/i);
+    // A multi-digit numeric identifier is ambiguous, not a class code.
+    const classMatch = /^\d{2,}$/.test(classId)
+        ? null
+        : classId.match(/^(?:P)?([1-6])([A-Z]?)(?:\d*)$/i);
+
+    let parsedGrade = '';
+    let parsedClassName = '';
+    if (classMatch && !(/^\d+$/.test(classId) && gradeMatch)) {
+        parsedGrade = `P${classMatch[1]}`;
+        parsedClassName = classMatch[2] || (gradeMatch && gradeMatch[1] === classMatch[1] ? gradeMatch[2] : '') || className;
+    } else if (gradeMatch) {
+        parsedGrade = `P${gradeMatch[1]}`;
+        parsedClassName = gradeMatch[2] || className;
+    } else {
+        parsedGrade = rawGrade;
+        parsedClassName = className;
+    }
 
     const explicitNumber = [
         studentData.Number,
@@ -387,49 +402,43 @@ function parseStudentIdentity(studentData, account) {
         studentData.num
     ].find(value => value !== undefined && value !== null && String(value).trim() !== '');
 
+    const numberMatch = classId.match(/^(?:P)?[1-6][A-Z](\d+)$/i);
     const parsedNumber = explicitNumber !== undefined
         ? String(explicitNumber).trim()
         : (numberMatch ? numberMatch[1] : '');
 
-    // 抓取官方學號（student_id）
-    const studentIdVal = studentData.student_id || studentData.studentId || classId || account;
-    const rawGrade = String(studentData.grade || '').trim().toUpperCase();
-    const gradeMatch = rawGrade.match(/^P?([1-6])([A-Z]?)$/i);
-    const parsedGrade = match
-        ? `P${match[1]}`
-        : (gradeMatch ? `P${gradeMatch[1]}` : (/^[1-6]$/.test(rawGrade) ? `P${rawGrade}` : rawGrade));
-    const parsedClassName = match && match[2]
-        ? match[2].toUpperCase()
-        : (gradeMatch && gradeMatch[2] ? gradeMatch[2].toUpperCase() : String(studentData.className || '').toUpperCase());
+    const studentIdVal = studentData.student_id || studentData.studentId || account || '';
 
     return {
         name: studentData.name || '',
         id: classId,
-        studentId: String(studentIdVal).trim(), // 保存官方學號
+        studentId: String(studentIdVal).trim(),
         account: account || '',
-        grade: parsedGrade,
-        className: parsedClassName,
+        grade: isTeacher ? 'TEACHER' : parsedGrade,
+        className: isTeacher ? 'TEACHER' : parsedClassName,
         number: parsedNumber,
         isTeacher
     };
 }
 
 function getStudentClassGroup(student) {
+    if (student.isTeacher || student.grade === 'TEACHER') return 'TEACHER';
+
     const grade = String(student.grade || '').trim().toUpperCase();
     const className = String(student.className || '').trim().toUpperCase();
-    if (grade && className && grade !== 'TEACHER') {
+
+    if (grade && className) {
         return className.startsWith(grade) ? className : `${grade}${className}`;
     }
 
+    // Fallback 如果 grade 或 className 缺失
     const classId = String(student.id || student.classId || '').trim().toUpperCase();
-    const classMatch = classId.match(/^(?:P)?([1-6])([A-Z])(?:\d*)$/);
-    if (classMatch) return `P${classMatch[1]}${classMatch[2]}`;
-    const match = classId.match(/^(.+?[A-Z])(?:\d+)?$/);
-    return match && match[1] !== 'TEACHER' ? match[1] : '';
+    const match = classId.match(/^(?:P)?([1-6])([A-Z])/i);
+    return match ? `P${match[1]}${match[2]}` : classId;
 }
 
 function formatStudentInfoLabel(student) {
-    const classLabel = [student.grade, student.className].filter(Boolean).join('').toUpperCase();
+    const classLabel = student.isTeacher ? 'TEACHER' : [student.grade, student.className].filter(Boolean).join('').toUpperCase();
     const numberLabel = student.number ? `(${student.number})` : '';
     const classPart = classLabel ? `${classLabel}${numberLabel}` : '';
     return classPart ? `${classPart} ${student.name}`.trim() : student.name;
